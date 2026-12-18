@@ -1,6 +1,8 @@
 import os, csv, json, collections
 from datetime import datetime, timezone, timedelta
-import feedparser, requests
+
+import feedparser
+import requests
 from google import genai
 
 FEEDS = [
@@ -10,13 +12,17 @@ FEEDS = [
 COINS = {"BTC": "bitcoin", "ETH": "ethereum", "SOL": "solana"}
 LOG_FILE = "log_tin.csv"
 
+
 def send(text):
-            f"https://api.telegram.org/bot{os.environ['TELEGRAM_TOKEN'].strip()}/sendMessage",
-        data={"chat_id": os.environ["TELEGRAM_CHAT_ID"].strip(), "text": text[:4000]},
-        data={"chat_id": os.environ["TELEGRAM_CHAT_ID"], "text": text[:4000]},
+    token = os.environ["TELEGRAM_TOKEN"].strip()
+    chat_id = os.environ["TELEGRAM_CHAT_ID"].strip()
+    r = requests.post(
+        f"https://api.telegram.org/bot{token}/sendMessage",
+        data={"chat_id": chat_id, "text": text[:4000]},
         timeout=20,
     )
     r.raise_for_status()
+
 
 # 1. Lấy tiêu đề
 titles = []
@@ -37,7 +43,7 @@ Trả về một mảng JSON, mỗi phần tử có dạng:
 Tiêu đề:
 {numbered}
 """
-client = genai.Client(api_key=os.environ["GOOGLE_API_KEY"])
+client = genai.Client(api_key=os.environ["GOOGLE_API_KEY"].strip())
 resp = client.models.generate_content(
     model="gemini-3.5-flash-lite",
     contents=prompt,
@@ -67,6 +73,7 @@ for coin, cg_id in COINS.items():
     row[f"{coin}_n"] = s["n"]
     row[f"{coin}_score"] = round(s["sum"] / s["n"], 3) if s["n"] else ""
     row[f"{coin}_price"] = prices[cg_id]["usd"]
+
 is_new = not os.path.exists(LOG_FILE)
 with open(LOG_FILE, "a", newline="", encoding="utf-8") as f:
     w = csv.DictWriter(f, fieldnames=list(row))
@@ -77,9 +84,11 @@ with open(LOG_FILE, "a", newline="", encoding="utf-8") as f:
 # 6. Gửi Telegram
 lines = [f"📊 Báo cáo {row['time']} (giờ VN)"]
 for coin in COINS:
-    n, sc = row[f"{coin}_n"], row[f"{coin}_score"]
+    n = row[f"{coin}_n"]
+    sc = row[f"{coin}_score"]
+    price = row[f"{coin}_price"]
     sc_text = f"{sc:+.2f}" if sc != "" else "không có tin"
-    lines.append(f"{coin}: {n} tin, điểm {sc_text}, giá {row[f'{coin}_price']} USD")
+    lines.append(f"{coin}: {n} tin, điểm {sc_text}, giá {price} USD")
 
 top = sorted(results, key=lambda r: abs(float(r["score"])), reverse=True)[:5]
 if top:
@@ -88,5 +97,6 @@ if top:
         i = int(r["id"])
         if 0 <= i < len(titles):
             lines.append(f"[{float(r['score']):+.1f}] {r['coin']}: {titles[i]}")
+
 send("\n".join(lines))
 print("Xong")
