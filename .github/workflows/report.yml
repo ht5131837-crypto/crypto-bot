@@ -2,7 +2,7 @@ name: Báo cáo tin crypto
 
 on:
   schedule:
-    - cron: "0 2,14 * * *"   # 9h sáng và 9h tối giờ VN (GitHub dùng UTC)
+    - cron: "0 8,18 * * *"   # 9h và 19h giờ Đức (mùa đông), 10h và 20h (mùa hè)
   workflow_dispatch:          # cho phép bấm chạy tay
 
 permissions:
