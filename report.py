@@ -1,4 +1,4 @@
-import os, csv, json, collections
+import os, csv, json, collections, time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -12,6 +12,7 @@ FEEDS = [
 ]
 COINS = {"BTC": "bitcoin", "ETH": "ethereum", "SOL": "solana"}
 LOG_FILE = "log_tin.csv"
+TRANSIENT_ERRORS = ("503", "500", "429", "UNAVAILABLE", "INTERNAL", "RESOURCE_EXHAUSTED")
 
 
 def send(text):
@@ -23,6 +24,25 @@ def send(text):
         timeout=20,
     )
     r.raise_for_status()
+
+
+def call_gemini(client, prompt):
+    # Thử lại khi Gemini quá tải (503) hoặc tạm hết lượt (429)
+    for attempt in range(5):
+        try:
+            return client.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=prompt,
+                config={"response_mime_type": "application/json"},
+            )
+        except Exception as e:
+            msg = str(e)
+            is_transient = any(code in msg for code in TRANSIENT_ERRORS)
+            if not is_transient or attempt == 4:
+                raise
+            wait = 30 * (2 ** attempt)
+            print(f"Gemini lỗi tạm thời, thử lại sau {wait}s: {msg[:150]}")
+            time.sleep(wait)
 
 
 # 1. Lấy tiêu đề
@@ -45,11 +65,7 @@ Tiêu đề:
 {numbered}
 """
 client = genai.Client(api_key=os.environ["GOOGLE_API_KEY"].strip())
-resp = client.models.generate_content(
-    model="gemini-3.5-flash-lite",
-    contents=prompt,
-    config={"response_mime_type": "application/json"},
-)
+resp = call_gemini(client, prompt)
 results = json.loads(resp.text)
 
 # 3. Điểm trung bình theo coin
