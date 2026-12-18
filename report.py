@@ -12,6 +12,7 @@ FEEDS = [
 ]
 COINS = {"BTC": "bitcoin", "ETH": "ethereum", "SOL": "solana"}
 LOG_FILE = "log_tin.csv"
+SEEN_FILE = "seen.json"
 TRANSIENT_ERRORS = ("503", "500", "429", "UNAVAILABLE", "INTERNAL", "RESOURCE_EXHAUSTED")
 
 
@@ -45,13 +46,26 @@ def call_gemini(client, prompt):
             time.sleep(wait)
 
 
-# 1. Lấy tiêu đề
-titles = []
-for url in FEEDS:
-    titles += [e.title for e in feedparser.parse(url).entries]
-numbered = "\n".join(f"{i}. {t}" for i, t in enumerate(titles))
+# 0. Danh sách tin đã chấm trước đó
+seen_list = []
+if os.path.exists(SEEN_FILE):
+    with open(SEEN_FILE, encoding="utf-8") as f:
+        seen_list = json.load(f)
+seen = set(seen_list)
 
-# 2. Gemini chấm điểm
+# 1. Chỉ lấy tin chưa từng chấm
+new_items = {}
+for url in FEEDS:
+    for e in feedparser.parse(url).entries:
+        key = e.get("link") or e.title
+        if key not in seen and key not in new_items:
+            new_items[key] = e.title
+keys = list(new_items.keys())
+titles = list(new_items.values())
+print(f"Tin mới: {len(titles)}")
+
+# 2. Gemini chấm điểm (chỉ khi có tin mới)
+numbered = "\n".join(f"{i}. {t}" for i, t in enumerate(titles))
 prompt = f"""Bạn là chuyên gia phân tích thị trường crypto.
 Với mỗi tiêu đề tin dưới đây, hãy xác định các coin bị ảnh hưởng rõ ràng trong danh sách BTC, ETH, SOL.
 Chỉ đưa vào kết quả những tin có liên quan đến BTC, ETH hoặc SOL.
@@ -64,16 +78,18 @@ Trả về một mảng JSON, mỗi phần tử có dạng:
 Tiêu đề:
 {numbered}
 """
-client = genai.Client(api_key=os.environ["GOOGLE_API_KEY"].strip())
-resp = call_gemini(client, prompt)
-results = json.loads(resp.text)
+
+results = []
+if titles:
+    client = genai.Client(api_key=os.environ["GOOGLE_API_KEY"].strip())
+    resp = call_gemini(client, prompt)
+    results = [r for r in json.loads(resp.text) if r.get("coin") in COINS]
 
 # 3. Điểm trung bình theo coin
 summary = collections.defaultdict(lambda: {"n": 0, "sum": 0.0})
 for r in results:
-    if r["coin"] in COINS:
-        summary[r["coin"]]["n"] += 1
-        summary[r["coin"]]["sum"] += float(r["score"])
+    summary[r["coin"]]["n"] += 1
+    summary[r["coin"]]["sum"] += float(r["score"])
 
 # 4. Giá từ CoinGecko
 prices = requests.get(
@@ -98,8 +114,15 @@ with open(LOG_FILE, "a", newline="", encoding="utf-8") as f:
         w.writeheader()
     w.writerow(row)
 
-# 6. Gửi Telegram
+# 6. Lưu tin đã chấm (chỉ sau khi các bước trên thành công)
+seen_list = (seen_list + keys)[-1000:]
+with open(SEEN_FILE, "w", encoding="utf-8") as f:
+    json.dump(seen_list, f, ensure_ascii=False)
+
+# 7. Gửi Telegram
 lines = [f"📊 Báo cáo {row['time']} (giờ Đức)"]
+if not titles:
+    lines.append("Không có tin mới từ lần chạy trước.")
 for coin in COINS:
     n = row[f"{coin}_n"]
     sc = row[f"{coin}_score"]
