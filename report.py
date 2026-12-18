@@ -11,8 +11,8 @@ COINS = {"BTC": "bitcoin", "ETH": "ethereum", "SOL": "solana"}
 LOG_FILE = "log_tin.csv"
 
 def send(text):
-    r = requests.post(
-        f"https://api.telegram.org/bot{os.environ['TELEGRAM_TOKEN']}/sendMessage",
+            f"https://api.telegram.org/bot{os.environ['TELEGRAM_TOKEN'].strip()}/sendMessage",
+        data={"chat_id": os.environ["TELEGRAM_CHAT_ID"].strip(), "text": text[:4000]},
         data={"chat_id": os.environ["TELEGRAM_CHAT_ID"], "text": text[:4000]},
         timeout=20,
     )
