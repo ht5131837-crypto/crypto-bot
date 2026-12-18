@@ -26,6 +26,6 @@ jobs:
         run: |
           git config user.name "bot"
           git config user.email "bot@users.noreply.github.com"
-          git add log_tin.csv
+          git add log_tin.csv seen.json
           git commit -m "cập nhật log" || echo "không có thay đổi"
           git push
